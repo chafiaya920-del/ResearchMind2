@@ -1,0 +1,75 @@
+2026-03-09 19:15:08,616 [INFO] researchmind.consciousness: Background consciousness started
+2026-03-09 19:15:08,616 [INFO] researchmind: Background consciousness started
+
+==================================================
+ResearchMind Path B — 24/7 Telegram Bot
+  Bot: @researchmindai_bot
+  Model: meta-llama/llama-4-maverick-17b-128e-instruct
+  Data: C:\ResearchMind2\data
+  Message your bot to begin
+  Ctrl+C to stop
+==================================================
+
+2026-03-09 19:15:38,616 [INFO] researchmind.consciousness: [Consciousness] Thinking: What's the current thinking on AI memory — vector DBs, episo...
+2026-03-09 19:15:40,066 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+2026-03-09 19:15:40,070 [INFO] groq._base_client: Retrying request to /openai/v1/chat/completions in 3.000000 seconds
+2026-03-09 19:15:43,749 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2026-03-09 19:15:43,779 [INFO] researchmind.consciousness: [Consciousness] Done. (342 chars)
+2026-03-09 19:28:32,789 [INFO] researchmind.consciousness: [Consciousness] Thinking: What's the most interesting recent development in AI agent m...
+2026-03-09 19:28:33,507 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2026-03-09 19:28:33,934 [INFO] primp: response: https://en.wikipedia.org/w/api.php?action=opensearch&profile=fuzzy&limit=1&search=recent%20developments%20in%20AI%20agent%20memory%20systems 200
+2026-03-09 19:28:34,390 [INFO] primp: response: https://grokipedia.com/api/typeahead?query=recent+developments+in+AI+agent+memory+systems&limit=1 200
+2026-03-09 19:28:34,657 [INFO] primp: response: https://www.google.com/search?q=recent+developments+in+AI+agent+memory+systems&filter=1&start=0&hl=en-US&lr=lang_en&cr=countryUS 200
+2026-03-09 19:28:35,814 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2026-03-09 19:28:36,616 [INFO] httpx: HTTP Request: GET https://thenewstack.io/memory-for-ai-agents-a-new-paradigm-of-context-engineering/ "HTTP/1.1 200 OK"
+2026-03-09 19:28:37,206 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+2026-03-09 19:28:37,206 [INFO] groq._base_client: Retrying request to /openai/v1/chat/completions in 18.000000 seconds
+2026-03-09 19:28:56,074 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2026-03-09 19:28:56,802 [INFO] httpx: HTTP Request: GET https://arxiv.org/abs/2512.13564 "HTTP/1.1 200 OK"
+2026-03-09 19:28:57,209 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+2026-03-09 19:28:57,210 [INFO] groq._base_client: Retrying request to /openai/v1/chat/completions in 46.000000 seconds
+2026-03-09 19:29:44,484 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2026-03-09 19:29:44,792 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+2026-03-09 19:29:44,793 [INFO] groq._base_client: Retrying request to /openai/v1/chat/completions in 48.000000 seconds
+2026-03-09 19:30:33,941 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2026-03-09 19:30:33,944 [INFO] researchmind.consciousness: [Consciousness] Done. (8593 chars)
+2026-03-09 19:37:46,932 [INFO] researchmind.consciousness: [Consciousness] Thinking: What's the most interesting recent development in AI agent m...
+2026-03-09 19:37:47,504 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2026-03-09 19:37:47,898 [INFO] primp: response: https://en.wikipedia.org/w/api.php?action=opensearch&profile=fuzzy&limit=1&search=recent%20developments%20in%20AI%20agent%20memory%20systems 200
+2026-03-09 19:37:48,233 [INFO] primp: response: https://grokipedia.com/api/typeahead?query=recent+developments+in+AI+agent+memory+systems&limit=1 200
+2026-03-09 19:37:49,188 [INFO] primp: response: https://yandex.com/search/site/?text=recent+developments+in+AI+agent+memory+systems&web=1&searchid=1339525 200
+2026-03-09 19:37:49,448 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+2026-03-09 19:37:49,449 [INFO] groq._base_client: Retrying request to /openai/v1/chat/completions in 1.000000 seconds
+2026-03-09 19:37:51,108 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2026-03-09 19:37:52,315 [INFO] httpx: HTTP Request: GET https://github.com/mem0ai/mem0 "HTTP/1.1 200 OK"
+2026-03-09 19:37:52,868 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+2026-03-09 19:37:52,869 [INFO] groq._base_client: Retrying request to /openai/v1/chat/completions in 35.000000 seconds
+2026-03-09 19:38:29,277 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2026-03-09 19:38:29,540 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+2026-03-09 19:38:29,540 [INFO] groq._base_client: Retrying request to /openai/v1/chat/completions in 38.000000 seconds
+2026-03-09 19:39:08,859 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2026-03-09 19:39:08,863 [INFO] researchmind.consciousness: [Consciousness] Done. (6125 chars)
+2026-03-09 19:45:43,875 [INFO] researchmind.consciousness: [Consciousness] Thinking: What are AI researchers saying about reasoning models vs. to...
+2026-03-09 19:45:44,810 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2026-03-09 19:45:44,812 [INFO] researchmind.consciousness: [Consciousness] Done. (71 chars)
+2026-03-09 19:53:00,802 [INFO] researchmind.consciousness: [Consciousness] Thinking: Look into retrieval-augmented generation — what's working, w...
+2026-03-09 19:53:01,137 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+2026-03-09 19:53:01,137 [INFO] groq._base_client: Retrying request to /openai/v1/chat/completions in 2.000000 seconds
+2026-03-09 19:53:03,623 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2026-03-09 19:53:04,978 [INFO] primp: response: https://en.wikipedia.org/w/api.php?action=opensearch&profile=fuzzy&limit=1&search=retrieval-augmented%20generation%20RAG%20current%20state%20effectiveness%20challenges%20applications 200
+2026-03-09 19:53:05,283 [INFO] primp: response: https://grokipedia.com/api/typeahead?query=retrieval-augmented+generation+RAG+current+state+effectiveness+challenges+applications&limit=1 200
+2026-03-09 19:53:06,763 [INFO] primp: response: https://yandex.com/search/site/?text=retrieval-augmented+generation+RAG+current+state+effectiveness+challenges+applications&web=1&searchid=3258800 200
+2026-03-09 19:53:06,982 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+2026-03-09 19:53:06,983 [INFO] groq._base_client: Retrying request to /openai/v1/chat/completions in 25.000000 seconds
+2026-03-09 19:53:32,613 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2026-03-09 19:53:33,471 [INFO] httpx: HTTP Request: GET https://arxiv.org/html/2507.18910v1 "HTTP/1.1 200 OK"
+2026-03-09 19:53:34,081 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+2026-03-09 19:53:34,082 [INFO] groq._base_client: Retrying request to /openai/v1/chat/completions in 35.000000 seconds
+2026-03-09 19:54:10,620 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2026-03-09 19:54:10,874 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+2026-03-09 19:54:10,874 [INFO] groq._base_client: Retrying request to /openai/v1/chat/completions in 38.000000 seconds
+2026-03-09 19:54:50,043 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2026-03-09 19:54:50,045 [INFO] researchmind.consciousness: [Consciousness] Done. (7642 chars)
+2026-03-09 20:03:06,057 [INFO] researchmind.consciousness: [Consciousness] Thinking: What are AI researchers saying about reasoning models vs. to...
+2026-03-09 20:03:06,593 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2026-03-09 20:03:06,595 [INFO] researchmind.consciousness: [Consciousness] Done. (70 chars)
