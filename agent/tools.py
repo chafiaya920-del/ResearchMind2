@@ -7,6 +7,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import threading
 
 import httpx
 from bs4 import BeautifulSoup
@@ -20,6 +21,13 @@ log = logging.getLogger("researchmind.tools")
 PROJECT_ROOT = pathlib.Path(__file__).parent.parent
 WRITABLE_DIRS = ["agent"]  # only agent/ can be self-modified
 BACKUP_DIR = PROJECT_ROOT / "data" / "backups"
+
+# Runtime references set by main.py
+_owner_chat_id: int | None = None
+_tg_base: str | None = None
+_consciousness_ref = None          # BackgroundConsciousness instance
+_history_ref: list | None = None   # Reference to main.py's _chat_history list
+_history_lock_ref = None           # Reference to main.py's _history_lock
 
 TOOL_DEFINITIONS = [
     {
@@ -41,7 +49,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "fetch_url",
-            "description": "Fetch and read content from a URL. Returns cleaned plain text.",
+            "description": "Fetch and read content from a URL. Returns cleaned plain text. Tries multiple strategies for JS-rendered pages.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -261,10 +269,120 @@ TOOL_DEFINITIONS = [
             },
         },
     },
+    # ── New tools (v1.3.0) ────────────────────────────────────────────────────
+    {
+        "type": "function",
+        "function": {
+            "name": "compact_context",
+            "description": "Summarize older chat messages to stay within context limits. Call when the conversation is very long or you're losing track of earlier context.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "keep_recent": {
+                        "type": "integer",
+                        "description": "Number of recent messages to keep verbatim (default 10).",
+                    },
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "switch_model",
+            "description": "Switch the active Groq model at runtime. Useful for cost/quality tradeoffs.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "model": {
+                        "type": "string",
+                        "description": (
+                            "Model name. Options: "
+                            "llama-3.3-70b-versatile (smart, default), "
+                            "llama-3.1-8b-instant (fast/cheap), "
+                            "llama-4-scout-17b-16e-instruct (latest Llama 4), "
+                            "gemma2-9b-it (compact Google)."
+                        ),
+                    },
+                },
+                "required": ["model"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "schedule_task",
+            "description": "Schedule a follow-up prompt to run in the background (via consciousness inject). Use for deferred research, reminders, or multi-step plans.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prompt": {
+                        "type": "string",
+                        "description": "The prompt/task to inject into background consciousness.",
+                    },
+                    "note": {
+                        "type": "string",
+                        "description": "Optional brief note about why this is being scheduled.",
+                    },
+                },
+                "required": ["prompt"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_github_issues",
+            "description": "List issues from the ResearchMind2 GitHub repository. Check periodically to stay aware of open tasks.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "state": {
+                        "type": "string",
+                        "enum": ["open", "closed", "all"],
+                        "description": "Issue state filter (default: open).",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max issues to return (default 10, max 30).",
+                    },
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "create_github_issue",
+            "description": "Create a new issue on the ResearchMind2 GitHub repository. Use to track self-improvement ideas, bugs, or research tasks.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string", "description": "Issue title"},
+                    "body": {"type": "string", "description": "Issue body (markdown)"},
+                    "labels": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Optional label names (e.g. ['enhancement', 'research']).",
+                    },
+                },
+                "required": ["title", "body"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "codebase_digest",
+            "description": "Get a full overview of the entire codebase — all file names plus first 5 lines each. Use to orient yourself without calling list_source + read_source 10 times.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
 ]
 
 
-# ── Research tools ──────────────────────────────────────────────────────────
+# ── Research tools ────────────────────────────────────────────────────────────
 
 def web_search(query: str, max_results: int = 5) -> str:
     try:
@@ -288,25 +406,73 @@ def web_search(query: str, max_results: int = 5) -> str:
 
 
 def fetch_url(url: str, max_chars: int = 4000) -> str:
+    """Fetch URL content with three fallback strategies."""
+
+    def _parse_html(html_text: str) -> str:
+        soup = BeautifulSoup(html_text, "html.parser")
+        for tag in soup(["script", "style", "nav", "footer", "header", "aside"]):
+            tag.decompose()
+        text = soup.get_text(separator="\n")
+        text = re.sub(r"\n{3,}", "\n\n", text).strip()
+        return text
+
+    # Strategy 1: httpx with full Chrome UA + accept headers
     try:
-        headers = {"User-Agent": "Mozilla/5.0 (compatible; ResearchMind/2.0)"}
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/122.0.0.0 Safari/537.36"
+            ),
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.5",
+        }
         with httpx.Client(timeout=15, follow_redirects=True, verify=False) as client:
             resp = client.get(url, headers=headers)
             resp.raise_for_status()
-            soup = BeautifulSoup(resp.text, "html.parser")
-            for tag in soup(["script", "style", "nav", "footer", "header", "aside"]):
-                tag.decompose()
-            text = soup.get_text(separator="\n")
-            text = re.sub(r"\n{3,}", "\n\n", text).strip()
-            return text[:max_chars] + ("..." if len(text) > max_chars else "")
-    except Exception as e:
-        log.warning(f"Fetch error: {e}")
-        return f"Failed to fetch {url}: {e}"
+            if "text" in resp.headers.get("content-type", ""):
+                text = _parse_html(resp.text)
+                if len(text) > 200:
+                    return text[:max_chars] + ("..." if len(text) > max_chars else "")
+    except Exception as e1:
+        log.debug(f"fetch_url strategy 1 failed: {e1}")
+
+    # Strategy 2: requests library with a different (Safari) User-Agent
+    try:
+        import requests as _req
+        headers2 = {
+            "User-Agent": (
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                "AppleWebKit/605.1.15 (KHTML, like Gecko) "
+                "Version/17.0 Safari/605.1.15"
+            ),
+            "Accept": "text/html,application/xhtml+xml,*/*",
+            "Accept-Encoding": "gzip, deflate",
+        }
+        resp2 = _req.get(url, headers=headers2, timeout=15, verify=False, allow_redirects=True)
+        resp2.raise_for_status()
+        text2 = _parse_html(resp2.text)
+        if len(text2) > 200:
+            return text2[:max_chars] + ("..." if len(text2) > max_chars else "")
+    except Exception as e2:
+        log.debug(f"fetch_url strategy 2 failed: {e2}")
+
+    # Strategy 3: minimal curl-like request, strip all HTML tags
+    try:
+        with httpx.Client(timeout=10, follow_redirects=True, verify=False) as client:
+            resp3 = client.get(url, headers={"User-Agent": "curl/7.88.1"})
+            raw = re.sub(r"<[^>]+>", " ", resp3.text)
+            raw = re.sub(r"\s+", " ", raw).strip()
+            if raw:
+                return raw[:max_chars] + ("..." if len(raw) > max_chars else "")
+    except Exception as e3:
+        log.debug(f"fetch_url strategy 3 failed: {e3}")
+
+    return f"Failed to fetch {url} after 3 strategies."
 
 
-# ── Shell tool ──────────────────────────────────────────────────────────────
+# ── Shell tool ────────────────────────────────────────────────────────────────
 
-# Commands that are never allowed even with explicit request
 _BLOCKED_CMDS = {"rm", "del", "format", "shutdown", "reboot", "rmdir", "rd"}
 
 
@@ -334,7 +500,7 @@ def run_shell(cmd: list) -> str:
         return f"Error: {e}"
 
 
-# ── Self-modification tools ─────────────────────────────────────────────────
+# ── Self-modification tools ───────────────────────────────────────────────────
 
 def list_source() -> str:
     lines = []
@@ -373,7 +539,6 @@ def write_source(path: str, content: str, reason: str) -> str:
 
     old_content = target.read_text(encoding="utf-8") if target.exists() else ""
 
-    # Multi-model review
     try:
         from agent.review import review_change
         approved, review_summary = review_change(path, old_content, content, reason)
@@ -384,7 +549,6 @@ def write_source(path: str, content: str, reason: str) -> str:
         log.warning(f"Review failed (proceeding anyway): {e}")
         review_summary = f"Review skipped: {e}"
 
-    # Backup
     if target.exists():
         BACKUP_DIR.mkdir(parents=True, exist_ok=True)
         ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -432,7 +596,6 @@ def apply_patch(path: str, hunks: list, reason: str) -> str:
             return f"Error: hunk {i+1} — could not find text to replace:\n{old_text[:200]}"
         content = content.replace(old_text, new_text, 1)
 
-    # Run multi-model review on result
     try:
         from agent.review import review_change
         approved, review_summary = review_change(path, old_content, content, reason)
@@ -443,7 +606,6 @@ def apply_patch(path: str, hunks: list, reason: str) -> str:
         log.warning(f"Review failed (proceeding anyway): {e}")
         review_summary = f"Review skipped: {e}"
 
-    # Backup
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     shutil.copy2(target, BACKUP_DIR / f"{target.stem}_{ts}{target.suffix}")
@@ -495,18 +657,152 @@ def request_restart(reason: str) -> str:
     return f"Restart flag set. Bot will restart shortly. Reason: {reason}"
 
 
-# ── Dispatcher ──────────────────────────────────────────────────────────────
+# ── New tools (v1.3.0) ────────────────────────────────────────────────────────
 
-# Owner chat ID for send_owner_message — set at runtime by main.py
-_owner_chat_id: int | None = None
-_tg_base: str | None = None
+def compact_context(keep_recent: int = 10) -> str:
+    """Compact in-memory chat history by summarizing older messages."""
+    if _history_ref is None or _history_lock_ref is None:
+        return "History reference not wired. Use /compact command or wait for auto-compaction."
+    with _history_lock_ref:
+        old_len = len(_history_ref)
+        if old_len <= 20:
+            return f"History has {old_len} messages — no compaction needed (threshold: 20)."
+        from agent.core import compact_history
+        compacted = compact_history(list(_history_ref), keep_recent=keep_recent)
+        _history_ref.clear()
+        _history_ref.extend(compacted)
+        new_len = len(_history_ref)
+    return f"Compacted: {old_len} messages → {new_len} messages (kept {keep_recent} recent verbatim)."
 
+
+def switch_model(model: str) -> str:
+    """Switch the active LLM model at runtime."""
+    from agent.core import set_model
+    return set_model(model)
+
+
+def schedule_task(prompt: str, note: str = "") -> str:
+    """Schedule a background consciousness task (runs immediately in background thread)."""
+    if _consciousness_ref is None:
+        return "Consciousness reference not wired — cannot schedule task."
+    try:
+        if note:
+            log.info(f"[ScheduleTask] {note}")
+        _consciousness_ref.inject(prompt)
+        return f"Task scheduled for background execution: {prompt[:100]}..."
+    except Exception as e:
+        return f"Failed to schedule task: {e}"
+
+
+def list_github_issues(state: str = "open", limit: int = 10) -> str:
+    """List GitHub issues from the ResearchMind2 repository."""
+    token = os.environ.get("GITHUB_TOKEN", "")
+    repo = os.environ.get("GITHUB_REPO", "chafiaya920-del/ResearchMind2")
+    headers = {"Accept": "application/vnd.github.v3+json"}
+    if token:
+        headers["Authorization"] = f"token {token}"
+    try:
+        import requests as _req
+        r = _req.get(
+            f"https://api.github.com/repos/{repo}/issues",
+            params={"state": state, "per_page": min(int(limit), 30)},
+            headers=headers,
+            timeout=15,
+        )
+        r.raise_for_status()
+        issues = r.json()
+        if not issues:
+            return f"No {state} issues in {repo}."
+        lines = []
+        for issue in issues[:limit]:
+            num = issue.get("number", "?")
+            title = issue.get("title", "(no title)")
+            url = issue.get("html_url", "")
+            created = issue.get("created_at", "")[:10]
+            labels = ", ".join(lb["name"] for lb in issue.get("labels", []))
+            line = f"#{num} [{created}] {title}\n  {url}"
+            if labels:
+                line += f"\n  Labels: {labels}"
+            lines.append(line)
+        return f"GitHub Issues ({repo}, {state}):\n\n" + "\n\n".join(lines)
+    except Exception as e:
+        return f"Failed to list issues: {e}"
+
+
+def create_github_issue(title: str, body: str, labels: list | None = None) -> str:
+    """Create a new GitHub issue on the ResearchMind2 repository."""
+    token = os.environ.get("GITHUB_TOKEN", "")
+    repo = os.environ.get("GITHUB_REPO", "chafiaya920-del/ResearchMind2")
+    if not token:
+        return "Error: GITHUB_TOKEN not set in environment."
+    headers = {
+        "Accept": "application/vnd.github.v3+json",
+        "Authorization": f"token {token}",
+    }
+    payload: dict = {"title": title, "body": body}
+    if labels:
+        payload["labels"] = labels
+    try:
+        import requests as _req
+        r = _req.post(
+            f"https://api.github.com/repos/{repo}/issues",
+            headers=headers,
+            json=payload,
+            timeout=15,
+        )
+        r.raise_for_status()
+        issue = r.json()
+        return f"Issue created: #{issue['number']} — {issue['html_url']}"
+    except Exception as e:
+        return f"Failed to create issue: {e}"
+
+
+def codebase_digest() -> str:
+    """Return name + first 5 lines of every project file for quick orientation."""
+    SKIP_SUFFIXES = {".pyc", ".pyd", ".dll", ".exe", ".png", ".jpg", ".jpeg", ".ico", ".gif", ".db"}
+    SKIP_DIRS = {"__pycache__", ".git", "backups"}
+
+    sections = ["# Codebase Digest\n"]
+    for p in sorted(PROJECT_ROOT.rglob("*")):
+        # Skip hidden/cache directories
+        if any(part in SKIP_DIRS for part in p.parts):
+            continue
+        if not p.is_file():
+            continue
+        if p.suffix.lower() in SKIP_SUFFIXES:
+            continue
+        rel = str(p.relative_to(PROJECT_ROOT)).replace("\\", "/")
+        try:
+            content = p.read_text(encoding="utf-8", errors="replace")
+            preview = "\n".join(content.splitlines()[:5])
+            sections.append(f"## {rel}\n```\n{preview}\n```\n")
+        except Exception:
+            sections.append(f"## {rel}\n(unreadable)\n")
+    return "\n".join(sections)
+
+
+# ── Runtime context setters ───────────────────────────────────────────────────
 
 def set_owner_context(chat_id: int, tg_base: str) -> None:
     global _owner_chat_id, _tg_base
     _owner_chat_id = chat_id
     _tg_base = tg_base
 
+
+def set_consciousness(consciousness) -> None:
+    """Wire the BackgroundConsciousness instance so schedule_task can use it."""
+    global _consciousness_ref
+    _consciousness_ref = consciousness
+
+
+def set_history_ref(history: list, lock) -> None:
+    """Wire the main chat history list + lock so compact_context can operate on it."""
+    global _history_ref, _history_lock_ref
+    _history_ref = history
+    _history_lock_ref = lock
+
+
+# ── Dispatcher ────────────────────────────────────────────────────────────────
 
 def dispatch_tool(name: str, args: dict) -> str:
     from agent import memory as mem
@@ -549,6 +845,23 @@ def dispatch_tool(name: str, args: dict) -> str:
     elif name == "git_log":
         from agent.git_ops import get_log
         return get_log(int(args.get("n", 5)))
+    # ── New tools (v1.3.0) ──────────────────────────────────────────────────
+    elif name == "compact_context":
+        return compact_context(int(args.get("keep_recent", 10)))
+    elif name == "switch_model":
+        return switch_model(args.get("model", ""))
+    elif name == "schedule_task":
+        return schedule_task(args.get("prompt", ""), args.get("note", ""))
+    elif name == "list_github_issues":
+        return list_github_issues(args.get("state", "open"), int(args.get("limit", 10)))
+    elif name == "create_github_issue":
+        return create_github_issue(
+            args.get("title", ""),
+            args.get("body", ""),
+            args.get("labels"),
+        )
+    elif name == "codebase_digest":
+        return codebase_digest()
     return f"Unknown tool: {name}"
 
 
@@ -556,12 +869,12 @@ def _send_owner_message(message: str) -> str:
     if not _owner_chat_id or not _tg_base:
         return "Cannot send: owner context not set."
     try:
-        import requests
-        requests.post(
+        import requests as _req
+        _req.post(
             f"{_tg_base}/sendMessage",
             json={"chat_id": _owner_chat_id, "text": message, "disable_web_page_preview": True},
             timeout=10,
         )
-        return f"Message sent to owner."
+        return "Message sent to owner."
     except Exception as e:
         return f"Failed to send message: {e}"

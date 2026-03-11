@@ -35,7 +35,7 @@ import requests
 from agent import memory as mem
 from agent.core import chat_stream
 from agent.consciousness import BackgroundConsciousness
-from agent.tools import set_owner_context
+from agent.tools import set_owner_context, set_consciousness, set_history_ref
 
 # ── Paths ──────────────────────────────────────────────────────────────────
 DATA_ROOT = pathlib.Path(os.environ.get("DATA_ROOT", "C:/ResearchMind2/data"))
@@ -133,6 +133,7 @@ def tg_send_typing(chat_id: int) -> None:
 # ── Chat history (in-memory, per session) ─────────────────────────────────
 _chat_history: list[dict] = []
 _history_lock = threading.Lock()
+set_history_ref(_chat_history, _history_lock)  # wire compact_context tool
 MAX_HISTORY = 30
 
 # ── Agent runner ───────────────────────────────────────────────────────────
@@ -218,7 +219,8 @@ def _update_dialogue_summary() -> None:
 # ── Commands ───────────────────────────────────────────────────────────────
 def handle_command(cmd: str, chat_id: int, consciousness: BackgroundConsciousness) -> bool:
     """Returns True if handled."""
-    cmd = cmd.strip().lower().split()[0]
+    original_text = cmd.strip()
+    cmd = original_text.lower().split()[0]
 
     if cmd == "/start" or cmd == "/help":
         import pathlib
@@ -231,6 +233,8 @@ def handle_command(cmd: str, chat_id: int, consciousness: BackgroundConsciousnes
             "/memory — identity + scratchpad\n"
             "/discoveries — research findings\n"
             "/research <topic> — trigger research\n"
+            "/model [name] — show or switch LLM model\n"
+            "/compact — compress chat history\n"
             "/bg — background consciousness status\n"
             "/version — current version + git log\n"
             "/stats — evolution stats (code lines, commits)\n"
@@ -314,6 +318,40 @@ def handle_command(cmd: str, chat_id: int, consciousness: BackgroundConsciousnes
         tg_send(chat_id, "GitHub: https://github.com/chafiaya920-del/ResearchMind2\n\nEvery self-modification is auto-pushed to the researchmind branch.")
         return True
 
+    if cmd == "/model":
+        parts = original_text.split(None, 1)
+        from agent.core import get_model, set_model
+        if len(parts) < 2:
+            current = get_model()
+            tg_send(chat_id,
+                f"Current model: {current}\n\n"
+                "Usage: /model <name>\n\n"
+                "Options:\n"
+                "  llama-3.3-70b-versatile  (smart, default)\n"
+                "  llama-3.1-8b-instant     (fast/cheap)\n"
+                "  llama-4-scout-17b-16e-instruct  (Llama 4 latest)\n"
+                "  gemma2-9b-it             (compact Google)"
+            )
+        else:
+            model_name = parts[1].strip()
+            result = set_model(model_name)
+            tg_send(chat_id, result)
+        return True
+
+    if cmd == "/compact":
+        with _history_lock:
+            old_len = len(_chat_history)
+        if old_len <= 10:
+            tg_send(chat_id, f"History has {old_len} messages — nothing to compact.")
+        else:
+            from agent.core import compact_history
+            with _history_lock:
+                compacted = compact_history(list(_chat_history))
+                _chat_history.clear()
+                _chat_history.extend(compacted)
+            tg_send(chat_id, f"Compacted: {old_len} messages → {len(_chat_history)} messages.")
+        return True
+
     return False
 
 
@@ -344,6 +382,7 @@ def make_notify_fn(owner_chat_id_fn):
 # ── Main ───────────────────────────────────────────────────────────────────
 def main():
     consciousness = BackgroundConsciousness(interval_min=300, interval_max=900)
+    set_consciousness(consciousness)  # wire schedule_task tool
 
     state = load_state()
     offset = int(state.get("tg_offset", 0))
