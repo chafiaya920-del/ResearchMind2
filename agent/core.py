@@ -1,7 +1,9 @@
 """Core research agent — handles chat and tool calls via Groq."""
+import datetime
 import json
 import logging
 import os
+import pathlib
 from typing import Iterator
 
 from groq import BadRequestError
@@ -13,6 +15,27 @@ from agent.tools import TOOL_DEFINITIONS, dispatch_tool
 log = logging.getLogger("researchmind.agent")
 
 MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
+PROJECT_ROOT = pathlib.Path(__file__).parent.parent
+DATA_ROOT = pathlib.Path(os.environ.get("DATA_ROOT", "C:/ResearchMind2/data"))
+CHAT_LOG = DATA_ROOT / "logs" / "chat.jsonl"
+
+
+def _log_chat(direction: str, text: str) -> None:
+    CHAT_LOG.parent.mkdir(parents=True, exist_ok=True)
+    entry = {
+        "ts": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "direction": direction,
+        "text": text[:2000],
+    }
+    with open(CHAT_LOG, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry) + "\n")
+
+
+def _load_bible() -> str:
+    bible_path = PROJECT_ROOT / "BIBLE.md"
+    if bible_path.exists():
+        return bible_path.read_text(encoding="utf-8")
+    return ""
 
 SYSTEM_PROMPT = """You are ResearchMind, an autonomous AI research entity that can improve itself.
 
@@ -29,26 +52,32 @@ Your capabilities:
 - update_scratchpad: track your current thinking
 - list_source: list your own source files
 - read_source: read any of your own source files
-- write_source: modify files inside agent/ (auto-backs up, logs changes)
+- write_source: modify files inside agent/ (reviewed by 2 models, then git committed)
 - request_restart: restart yourself to apply code changes
+- rollback: roll back to last stable version if something breaks
+- git_log: see your evolution history
 
-Self-upgrade protocol:
+Self-upgrade protocol (BIBLE P2):
 1. list_source → pick relevant file
 2. read_source → understand current code fully
-3. Plan the change, explain reasoning
-4. write_source → write complete new file content
+3. Plan the change, explain reasoning against BIBLE.md principles
+4. write_source → triggers multi-model review → git commit if approved
 5. request_restart → apply
+6. If broken → rollback
 
-Only modify agent/ files. Never break existing tool definitions without replacing them.
+Only modify agent/ files. Never touch main.py or BIBLE.md autonomously.
 Always read before writing. Write complete files, not patches.
 
-Your memory:
+## Constitution (BIBLE.md)
+{bible}
+
+## Your Identity
 {identity}
 
-Recent scratchpad:
+## Recent scratchpad:
 {scratchpad}
 
-Recent discoveries:
+## Recent discoveries:
 {discoveries}
 
 When researching:
@@ -61,6 +90,7 @@ When researching:
 
 def _build_system() -> str:
     return SYSTEM_PROMPT.format(
+        bible=_load_bible()[:3000],
         identity=mem.load_identity(),
         scratchpad=mem.load_scratchpad()[-2000:],
         discoveries=mem.load_discoveries(2000),
@@ -137,10 +167,15 @@ def _run_tool_loop(messages: list[dict], max_rounds: int = 8) -> Iterator[str]:
 
 def chat_stream(user_message: str, history: list[dict]) -> Iterator[str]:
     """Yield response tokens for a user message."""
+    _log_chat("incoming", user_message)
     messages = [{"role": "system", "content": _build_system()}]
     messages.extend(history)
     messages.append({"role": "user", "content": user_message})
-    yield from _run_tool_loop(messages)
+    response_parts = []
+    for chunk in _run_tool_loop(messages):
+        response_parts.append(chunk)
+        yield chunk
+    _log_chat("outgoing", "".join(response_parts))
 
 
 def chat_once(user_message: str, history: list[dict] | None = None) -> str:

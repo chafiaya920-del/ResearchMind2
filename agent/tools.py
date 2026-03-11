@@ -132,6 +132,27 @@ TOOL_DEFINITIONS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "rollback",
+            "description": "Roll back to the last stable version if a change broke something.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "git_log",
+            "description": "Show recent self-modification git history.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "n": {"type": "integer", "description": "Number of commits to show (default 5)"},
+                },
+            },
+        },
+    },
 ]
 
 
@@ -211,6 +232,20 @@ def write_source(path: str, content: str, reason: str) -> str:
     if not allowed:
         return f"Error: writes restricted to {WRITABLE_DIRS}. Cannot write to {path}"
 
+    # Read old content for review
+    old_content = target.read_text(encoding="utf-8") if target.exists() else ""
+
+    # Multi-model review before writing
+    try:
+        from agent.review import review_change
+        approved, review_summary = review_change(path, old_content, content, reason)
+        log.info(f"[Review] {review_summary[:200]}")
+        if not approved:
+            return f"Change REJECTED by code review.\n\n{review_summary}\n\nRevise and try again."
+    except Exception as e:
+        log.warning(f"Review failed (proceeding anyway): {e}")
+        review_summary = f"Review skipped: {e}"
+
     # Backup existing file
     if target.exists():
         BACKUP_DIR.mkdir(parents=True, exist_ok=True)
@@ -223,14 +258,42 @@ def write_source(path: str, content: str, reason: str) -> str:
     target.write_text(content, encoding="utf-8")
     log.info(f"[Self-modify] Wrote {path} — {reason}")
 
+    # Bump version
+    version = _bump_version()
+
+    # Git commit
+    try:
+        from agent.git_ops import commit_change, promote_to_stable
+        commit_result = commit_change(path, reason, version)
+        promote_to_stable()
+        log.info(f"[Git] {commit_result}")
+    except Exception as e:
+        commit_result = f"Git commit failed: {e}"
+        log.warning(commit_result)
+
     # Log the change
     changelog = PROJECT_ROOT / "data" / "changelog.md"
     ts2 = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     changelog.parent.mkdir(parents=True, exist_ok=True)
     with open(changelog, "a", encoding="utf-8") as f:
-        f.write(f"\n## [{ts2}] {path}\n{reason}\n")
+        f.write(f"\n## [v{version}] [{ts2}] {path}\n{reason}\n{review_summary}\n")
 
-    return f"Written: {path} ({len(content)} chars). Backup saved. Call request_restart to apply."
+    return f"Written + committed: {path} (v{version})\n{commit_result}\nCall request_restart to apply."
+
+
+def _bump_version() -> str:
+    """Increment patch version in VERSION file."""
+    version_file = PROJECT_ROOT / "VERSION"
+    try:
+        current = version_file.read_text(encoding="utf-8").strip()
+        parts = current.split(".")
+        parts[-1] = str(int(parts[-1]) + 1)
+        new_version = ".".join(parts)
+        version_file.write_text(new_version + "\n", encoding="utf-8")
+        return new_version
+    except Exception:
+        version_file.write_text("1.0.1\n", encoding="utf-8")
+        return "1.0.1"
 
 
 def request_restart(reason: str) -> str:
@@ -262,4 +325,10 @@ def dispatch_tool(name: str, args: dict) -> str:
         return write_source(args.get("path", ""), args.get("content", ""), args.get("reason", ""))
     elif name == "request_restart":
         return request_restart(args.get("reason", "self-upgrade"))
+    elif name == "rollback":
+        from agent.git_ops import rollback_to_stable
+        return rollback_to_stable()
+    elif name == "git_log":
+        from agent.git_ops import get_log
+        return get_log(int(args.get("n", 5)))
     return f"Unknown tool: {name}"

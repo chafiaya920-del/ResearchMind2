@@ -192,15 +192,19 @@ def handle_command(cmd: str, chat_id: int, consciousness: BackgroundConsciousnes
     cmd = cmd.strip().lower().split()[0]
 
     if cmd == "/start" or cmd == "/help":
+        import pathlib
+        version = (pathlib.Path(__file__).parent / "VERSION").read_text().strip()
         tg_send(chat_id,
-            "ResearchMind Path B online.\n\n"
-            "I research AI autonomously and answer questions using live web search.\n\n"
+            f"ResearchMind v{version} online.\n\n"
+            "I research AI autonomously, think in the background, and can improve my own code.\n\n"
             "Commands:\n"
             "/status — system status\n"
-            "/memory — see identity + scratchpad\n"
-            "/discoveries — recent research findings\n"
-            "/research <topic> — trigger targeted research\n"
+            "/memory — identity + scratchpad\n"
+            "/discoveries — research findings\n"
+            "/research <topic> — trigger research\n"
             "/bg — background consciousness status\n"
+            "/version — current version + git log\n"
+            "/rollback — roll back to last stable version\n"
             "/clear — clear chat history\n"
             "/help — this message"
         )
@@ -246,6 +250,20 @@ def handle_command(cmd: str, chat_id: int, consciousness: BackgroundConsciousnes
         tg_send(chat_id, "Chat history cleared.")
         return True
 
+    if cmd == "/version":
+        import pathlib
+        version = (pathlib.Path(__file__).parent / "VERSION").read_text().strip()
+        from agent.git_ops import get_log
+        git_history = get_log(8)
+        tg_send(chat_id, f"Version: {version}\n\nGit log:\n{git_history}")
+        return True
+
+    if cmd == "/rollback":
+        from agent.git_ops import rollback_to_stable
+        result = rollback_to_stable()
+        tg_send(chat_id, f"Rollback: {result}\nSend /restart to apply.")
+        return True
+
     return False
 
 
@@ -283,11 +301,20 @@ def main():
     def get_owner_chat_id():
         return state.get("owner_chat_id")
 
+    # Wire proactive Telegram notify to consciousness
+    def _proactive_notify(msg: str):
+        cid = state.get("owner_chat_id")
+        if cid:
+            tg_send(cid, msg)
+
+    consciousness.set_notify(_proactive_notify)
     consciousness.start()
     log.info("Background consciousness started")
 
+    import pathlib
+    version = (pathlib.Path(__file__).parent / "VERSION").read_text().strip()
     print("\n" + "=" * 50, flush=True)
-    print("ResearchMind Path B — 24/7 Telegram Bot", flush=True)
+    print(f"ResearchMind v{version} — 24/7 Telegram Bot", flush=True)
     print(f"  Bot: @researchmindai_bot", flush=True)
     print(f"  Model: {os.environ.get('GROQ_MODEL', '?')}", flush=True)
     print(f"  Data: {DATA_ROOT}", flush=True)
