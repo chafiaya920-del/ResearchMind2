@@ -179,12 +179,40 @@ def run_agent(chat_id: int, user_text: str) -> None:
             _chat_history.append({"role": "assistant", "content": buffer})
             while len(_chat_history) > MAX_HISTORY:
                 _chat_history.pop(0)
+            # Update dialogue summary every 10 messages
+            if len(_chat_history) % 10 == 0:
+                _update_dialogue_summary()
 
     except Exception as e:
         log.error(f"Agent error: {e}", exc_info=True)
         tg_send(chat_id, f"Error: {e}")
     finally:
         _agent_busy.clear()
+
+
+# ── Dialogue summary ───────────────────────────────────────────────────────
+def _update_dialogue_summary() -> None:
+    """Compress recent chat history into a summary for session continuity."""
+    with _history_lock:
+        history = list(_chat_history[-20:])
+    if not history:
+        return
+    try:
+        from agent.core import chat_once
+        lines = []
+        for msg in history:
+            role = "User" if msg["role"] == "user" else "ResearchMind"
+            lines.append(f"{role}: {msg['content'][:300]}")
+        digest = "\n".join(lines)
+        summary = chat_once(
+            f"Summarize this conversation in 200 words for memory continuity. "
+            f"Focus on: topics discussed, decisions made, research done, user preferences.\n\n{digest}",
+            history=[],
+        )
+        mem.update_dialogue_summary(summary[:2000])
+        log.info("[Dialogue] Summary updated")
+    except Exception as e:
+        log.warning(f"Dialogue summary failed: {e}")
 
 
 # ── Commands ───────────────────────────────────────────────────────────────
@@ -205,6 +233,8 @@ def handle_command(cmd: str, chat_id: int, consciousness: BackgroundConsciousnes
             "/research <topic> — trigger research\n"
             "/bg — background consciousness status\n"
             "/version — current version + git log\n"
+            "/stats — evolution stats (code lines, commits)\n"
+            "/github — GitHub repo link\n"
             "/rollback — roll back to last stable version\n"
             "/clear — clear chat history\n"
             "/help — this message"
@@ -263,6 +293,25 @@ def handle_command(cmd: str, chat_id: int, consciousness: BackgroundConsciousnes
         from agent.git_ops import rollback_to_stable
         result = rollback_to_stable()
         tg_send(chat_id, f"Rollback: {result}\nSend /restart to apply.")
+        return True
+
+    if cmd == "/stats":
+        from agent.git_ops import get_evolution_stats
+        s = get_evolution_stats()
+        kb = lambda b: f"{b/1024:.1f}KB"
+        tg_send(chat_id,
+            f"Evolution Stats\n"
+            f"Version: {s['current_version']}\n"
+            f"Commits: {s['total_commits']}\n"
+            f"Python: {s['py_lines']} lines across {s['py_files']} files\n"
+            f"BIBLE.md: {kb(s['bible_bytes'])}\n"
+            f"SYSTEM.md: {kb(s['system_bytes'])}\n"
+            f"GitHub: {s['github_url']}"
+        )
+        return True
+
+    if cmd == "/github":
+        tg_send(chat_id, "GitHub: https://github.com/chafiaya920-del/ResearchMind2\n\nEvery self-modification is auto-pushed to the researchmind branch.")
         return True
 
     return False
