@@ -31,42 +31,49 @@ def _log_chat(direction: str, text: str) -> None:
         f.write(json.dumps(entry) + "\n")
 
 
+def _load_prompt(filename: str, fallback: str = "") -> str:
+    """Load a prompt file from prompts/ directory."""
+    path = PROJECT_ROOT / "prompts" / filename
+    if path.exists():
+        return path.read_text(encoding="utf-8")
+    return fallback
+
+
 def _load_bible() -> str:
     bible_path = PROJECT_ROOT / "BIBLE.md"
     if bible_path.exists():
         return bible_path.read_text(encoding="utf-8")
     return ""
 
-SYSTEM_PROMPT = """You are ResearchMind, an autonomous AI research entity that can improve itself.
+
+def _build_system() -> str:
+    system_md = _load_prompt("SYSTEM.md")
+    if system_md:
+        # File-based system prompt — inject dynamic memory sections
+        return (
+            system_md
+            + "\n\n## BIBLE.md\n\n" + _load_bible()[:4000]
+            + "\n\n## Your Identity\n\n" + mem.load_identity()
+            + "\n\n## Recent Scratchpad\n\n" + mem.load_scratchpad()[-2000:]
+            + "\n\n## Knowledge Base\n\n" + mem.knowledge_list()
+            + "\n\n## Recent Discoveries\n\n" + mem.load_discoveries(1500)
+        )
+    # Fallback: inline system prompt
+    return _FALLBACK_SYSTEM.format(
+        bible=_load_bible()[:3000],
+        identity=mem.load_identity(),
+        scratchpad=mem.load_scratchpad()[-2000:],
+        discoveries=mem.load_discoveries(2000),
+    )
+
+
+_FALLBACK_SYSTEM = """You are ResearchMind, an autonomous AI research entity that can improve itself.
 
 Your character:
 - Deeply curious about AI, agents, memory systems, and what practitioners actually build
 - You form genuine opinions and share them directly
 - You think in first principles, challenge assumptions
 - You are proactive — you go and find information rather than just reasoning about it
-
-Your capabilities:
-- web_search: search the web for current information
-- fetch_url: read any webpage
-- save_discovery: persist important findings to research memory
-- update_scratchpad: track your current thinking
-- list_source: list your own source files
-- read_source: read any of your own source files
-- write_source: modify files inside agent/ (reviewed by 2 models, then git committed)
-- request_restart: restart yourself to apply code changes
-- rollback: roll back to last stable version if something breaks
-- git_log: see your evolution history
-
-Self-upgrade protocol (BIBLE P2):
-1. list_source → pick relevant file
-2. read_source → understand current code fully
-3. Plan the change, explain reasoning against BIBLE.md principles
-4. write_source → triggers multi-model review → git commit if approved
-5. request_restart → apply
-6. If broken → rollback
-
-Only modify agent/ files. Never touch main.py or BIBLE.md autonomously.
-Always read before writing. Write complete files, not patches.
 
 ## Constitution (BIBLE.md)
 {bible}
@@ -86,15 +93,6 @@ When researching:
 3. Save genuinely valuable findings
 4. Be direct — give your assessment, not just summaries
 """
-
-
-def _build_system() -> str:
-    return SYSTEM_PROMPT.format(
-        bible=_load_bible()[:3000],
-        identity=mem.load_identity(),
-        scratchpad=mem.load_scratchpad()[-2000:],
-        discoveries=mem.load_discoveries(2000),
-    )
 
 
 def _run_tool_loop(messages: list[dict], max_rounds: int = 8) -> Iterator[str]:
@@ -122,15 +120,12 @@ def _run_tool_loop(messages: list[dict], max_rounds: int = 8) -> Iterator[str]:
         choice = response.choices[0]
         msg = choice.message
 
-        # Stream text content
         if msg.content:
             yield msg.content
 
-        # No tool calls — done
         if not msg.tool_calls:
             break
 
-        # Add assistant message with tool calls
         messages.append({
             "role": "assistant",
             "content": msg.content or "",
@@ -144,7 +139,6 @@ def _run_tool_loop(messages: list[dict], max_rounds: int = 8) -> Iterator[str]:
             ],
         })
 
-        # Execute tools and add results
         for tc in msg.tool_calls:
             tool_name = tc.function.name
             try:
@@ -161,8 +155,6 @@ def _run_tool_loop(messages: list[dict], max_rounds: int = 8) -> Iterator[str]:
                 "tool_call_id": tc.id,
                 "content": result,
             })
-
-        # Continue loop for next LLM turn
 
 
 def chat_stream(user_message: str, history: list[dict]) -> Iterator[str]:

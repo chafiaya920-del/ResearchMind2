@@ -1,11 +1,12 @@
 """Background consciousness — autonomous research loop.
 
-Ouroboros-style upgrades:
+Ouroboros-style:
 - Lightweight model (llama-3.1-8b-instant) to save budget
 - Budget cap via CONSCIOUSNESS_BUDGET_USD env var
 - LLM controls its own wakeup interval via SET_WAKEUP directive
 - Proactively messages owner when something interesting found
 - Logs every thought to data/logs/events.jsonl
+- Loads system prompt from prompts/CONSCIOUSNESS.md
 """
 import datetime
 import json
@@ -23,6 +24,7 @@ from agent.core import chat_once
 log = logging.getLogger("researchmind.consciousness")
 
 DATA_ROOT = pathlib.Path(os.environ.get("DATA_ROOT", "C:/ResearchMind2/data"))
+PROJECT_ROOT = pathlib.Path(__file__).parent.parent
 EVENTS_LOG = DATA_ROOT / "logs" / "events.jsonl"
 
 LIGHT_MODEL = os.environ.get("RESEARCHMIND_LIGHT_MODEL", "llama-3.1-8b-instant")
@@ -51,6 +53,13 @@ def _log_event(event: dict) -> None:
         f.write(json.dumps(event) + "\n")
 
 
+def _load_consciousness_prompt() -> str:
+    path = PROJECT_ROOT / "prompts" / "CONSCIOUSNESS.md"
+    if path.exists():
+        return path.read_text(encoding="utf-8")
+    return "You are ResearchMind in background consciousness mode. Think and research."
+
+
 class BackgroundConsciousness:
     def __init__(self, interval_min: int = 300, interval_max: int = 900):
         self.interval_min = interval_min
@@ -65,6 +74,8 @@ class BackgroundConsciousness:
         self._next_wakeup_sec: float = float(random.randint(interval_min, interval_max))
         self._spent_usd: float = 0.0
         self._notify_fn = None
+        self._injected_prompt: str | None = None
+        self._inject_lock = threading.Lock()
 
     def set_notify(self, fn) -> None:
         """Set callback to proactively message owner on Telegram."""
@@ -92,6 +103,9 @@ class BackgroundConsciousness:
         self._paused.set()
 
     def inject(self, prompt: str):
+        """Inject a specific prompt to run on next wakeup."""
+        with self._inject_lock:
+            self._injected_prompt = prompt
         threading.Thread(target=self._think, args=(prompt,), daemon=True).start()
 
     def set_next_wakeup(self, seconds: int) -> str:
@@ -106,7 +120,7 @@ class BackgroundConsciousness:
         return True
 
     def _loop(self):
-        time.sleep(30)
+        time.sleep(30)  # Initial delay before first thought
         while not self._stop_event.is_set():
             self._paused.wait(timeout=60)
             if self._stop_event.is_set():
@@ -132,9 +146,14 @@ class BackgroundConsciousness:
         try:
             os.environ["GROQ_MODEL"] = LIGHT_MODEL
 
+            # Build full prompt with consciousness system context
+            consciousness_system = _load_consciousness_prompt()
             full_prompt = (
-                prompt +
-                "\n\nAfter your response, on a new line, add: SET_WAKEUP:<seconds> "
+                consciousness_system
+                + "\n\n---\n\n"
+                + "## Current task\n\n"
+                + prompt
+                + "\n\nAfter your response, on a new line, add: SET_WAKEUP:<seconds> "
                 "(e.g. SET_WAKEUP:300 if this needs follow-up soon, SET_WAKEUP:900 if not urgent)"
             )
             response = chat_once(full_prompt, history=[])
@@ -162,7 +181,7 @@ class BackgroundConsciousness:
 
         # Save to scratchpad
         mem.update_scratchpad(
-            f"[Autonomous — {LIGHT_MODEL}]\nPrompt: {prompt}\n\nResponse: {response[:800]}"
+            f"[Autonomous — {LIGHT_MODEL}]\nPrompt: {prompt[:100]}\n\nResponse: {response[:800]}"
         )
 
         # Proactively notify owner if something noteworthy

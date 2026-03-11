@@ -1,4 +1,4 @@
-"""Research tools: web search, URL fetch, and self-modification."""
+"""Research tools: web search, URL fetch, self-modification, knowledge base, shell."""
 import datetime
 import json
 import logging
@@ -6,6 +6,7 @@ import os
 import pathlib
 import re
 import shutil
+import subprocess
 
 import httpx
 from bs4 import BeautifulSoup
@@ -30,7 +31,7 @@ TOOL_DEFINITIONS = [
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Search query"},
-                    "max_results": {"type": "integer", "description": "Max results to return, between 1 and 10. Use 5 unless asked otherwise."},
+                    "max_results": {"type": "integer", "description": "Max results (1-10). Default 5."},
                 },
                 "required": ["query"],
             },
@@ -45,7 +46,7 @@ TOOL_DEFINITIONS = [
                 "type": "object",
                 "properties": {
                     "url": {"type": "string", "description": "URL to fetch"},
-                    "max_chars": {"type": "integer", "description": "Max characters to return. Use 4000 unless you need more."},
+                    "max_chars": {"type": "integer", "description": "Max characters to return. Default 4000."},
                 },
                 "required": ["url"],
             },
@@ -55,7 +56,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "save_discovery",
-            "description": "Save an interesting finding to the research memory.",
+            "description": "Save an interesting research finding to discoveries memory.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -83,12 +84,92 @@ TOOL_DEFINITIONS = [
     {
         "type": "function",
         "function": {
+            "name": "update_identity",
+            "description": "Overwrite identity.md with new manifesto content. Use after significant experience or self-reflection. This is a duty (Principle 1).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "content": {"type": "string", "description": "Full new content for identity.md (manifesto, not bug tracker)"},
+                },
+                "required": ["content"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "knowledge_read",
+            "description": "Read a topic from the persistent knowledge base.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "topic": {"type": "string", "description": "Topic name (alphanumeric, hyphens, underscores). E.g. 'groq-api', 'browser-automation'"},
+                },
+                "required": ["topic"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "knowledge_write",
+            "description": "Write or append to a knowledge topic. Use for recipes, gotchas, patterns learned from experience.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "topic": {"type": "string", "description": "Topic name (alphanumeric, hyphens, underscores)"},
+                    "content": {"type": "string", "description": "Content to write (markdown)"},
+                    "mode": {"type": "string", "enum": ["overwrite", "append"], "description": "Write mode: 'overwrite' (default) or 'append'"},
+                },
+                "required": ["topic", "content"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "knowledge_list",
+            "description": "List all topics in the knowledge base with summaries.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "send_owner_message",
+            "description": "Send a proactive message to the owner on Telegram. Use sparingly — only when you have something genuinely worth saying.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "message": {"type": "string", "description": "Message to send to owner"},
+                },
+                "required": ["message"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_shell",
+            "description": "Run a shell command inside the ResearchMind project directory. Returns stdout+stderr. Use for running tests, checking syntax, git status.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "cmd": {"type": "array", "items": {"type": "string"}, "description": "Command as list of strings, e.g. ['python', '-c', 'print(1)']"},
+                },
+                "required": ["cmd"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "read_source",
             "description": "Read a source file from the ResearchMind project. Use this to understand current code before modifying it.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "Relative path from project root, e.g. 'agent/tools.py' or 'agent/consciousness.py'"},
+                    "path": {"type": "string", "description": "Relative path from project root, e.g. 'agent/tools.py'"},
                 },
                 "required": ["path"],
             },
@@ -98,7 +179,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "write_source",
-            "description": "Write or overwrite a source file in the agent/ directory. Always read_source first. A backup is made automatically. After writing, call request_restart to apply changes.",
+            "description": "Write or overwrite a source file in agent/. Always read_source first. Triggers multi-model review + git commit. Call request_restart after.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -107,6 +188,33 @@ TOOL_DEFINITIONS = [
                     "reason": {"type": "string", "description": "One-line explanation of what was changed and why"},
                 },
                 "required": ["path", "content", "reason"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "apply_patch",
+            "description": "Apply a targeted patch to a source file in agent/ (safer than full rewrite for small changes). Format: list of hunks, each with old_lines and new_lines.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Relative path inside agent/"},
+                    "hunks": {
+                        "type": "array",
+                        "description": "List of patch hunks",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "old": {"type": "string", "description": "Exact text to find and replace"},
+                                "new": {"type": "string", "description": "Replacement text"},
+                            },
+                            "required": ["old", "new"],
+                        },
+                    },
+                    "reason": {"type": "string", "description": "Why this change is being made"},
+                },
+                "required": ["path", "hunks", "reason"],
             },
         },
     },
@@ -196,6 +304,36 @@ def fetch_url(url: str, max_chars: int = 4000) -> str:
         return f"Failed to fetch {url}: {e}"
 
 
+# ── Shell tool ──────────────────────────────────────────────────────────────
+
+# Commands that are never allowed even with explicit request
+_BLOCKED_CMDS = {"rm", "del", "format", "shutdown", "reboot", "rmdir", "rd"}
+
+
+def run_shell(cmd: list) -> str:
+    if not isinstance(cmd, list):
+        return "Error: cmd must be a list of strings."
+    cmd = [str(x) for x in cmd]
+    if cmd and cmd[0].lower() in _BLOCKED_CMDS:
+        return f"Error: command '{cmd[0]}' is not allowed."
+    try:
+        res = subprocess.run(
+            cmd,
+            cwd=str(PROJECT_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        out = res.stdout + ("\n--- STDERR ---\n" + res.stderr if res.stderr else "")
+        if len(out) > 8000:
+            out = out[:4000] + "\n...(truncated)...\n" + out[-4000:]
+        return f"exit_code={res.returncode}\n{out}"
+    except subprocess.TimeoutExpired:
+        return "Error: command timed out after 60s."
+    except Exception as e:
+        return f"Error: {e}"
+
+
 # ── Self-modification tools ─────────────────────────────────────────────────
 
 def list_source() -> str:
@@ -211,7 +349,6 @@ def list_source() -> str:
 
 def read_source(path: str) -> str:
     target = (PROJECT_ROOT / path).resolve()
-    # Allow reading any .py file in the project
     try:
         target.relative_to(PROJECT_ROOT.resolve())
     except ValueError:
@@ -221,21 +358,22 @@ def read_source(path: str) -> str:
     return target.read_text(encoding="utf-8")
 
 
-def write_source(path: str, content: str, reason: str) -> str:
-    target = (PROJECT_ROOT / path).resolve()
-
-    # Safety: only allow writes inside agent/
-    allowed = any(
+def _is_allowed_path(target: pathlib.Path) -> bool:
+    return any(
         str(target).startswith(str((PROJECT_ROOT / d).resolve()))
         for d in WRITABLE_DIRS
     )
-    if not allowed:
+
+
+def write_source(path: str, content: str, reason: str) -> str:
+    target = (PROJECT_ROOT / path).resolve()
+
+    if not _is_allowed_path(target):
         return f"Error: writes restricted to {WRITABLE_DIRS}. Cannot write to {path}"
 
-    # Read old content for review
     old_content = target.read_text(encoding="utf-8") if target.exists() else ""
 
-    # Multi-model review before writing
+    # Multi-model review
     try:
         from agent.review import review_change
         approved, review_summary = review_change(path, old_content, content, reason)
@@ -246,7 +384,7 @@ def write_source(path: str, content: str, reason: str) -> str:
         log.warning(f"Review failed (proceeding anyway): {e}")
         review_summary = f"Review skipped: {e}"
 
-    # Backup existing file
+    # Backup
     if target.exists():
         BACKUP_DIR.mkdir(parents=True, exist_ok=True)
         ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -258,10 +396,8 @@ def write_source(path: str, content: str, reason: str) -> str:
     target.write_text(content, encoding="utf-8")
     log.info(f"[Self-modify] Wrote {path} — {reason}")
 
-    # Bump version
     version = _bump_version()
 
-    # Git commit
     try:
         from agent.git_ops import commit_change, promote_to_stable
         commit_result = commit_change(path, reason, version)
@@ -271,18 +407,65 @@ def write_source(path: str, content: str, reason: str) -> str:
         commit_result = f"Git commit failed: {e}"
         log.warning(commit_result)
 
-    # Log the change
-    changelog = PROJECT_ROOT / "data" / "changelog.md"
-    ts2 = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    changelog.parent.mkdir(parents=True, exist_ok=True)
-    with open(changelog, "a", encoding="utf-8") as f:
-        f.write(f"\n## [v{version}] [{ts2}] {path}\n{reason}\n{review_summary}\n")
+    _write_changelog(path, version, reason, review_summary)
 
     return f"Written + committed: {path} (v{version})\n{commit_result}\nCall request_restart to apply."
 
 
+def apply_patch(path: str, hunks: list, reason: str) -> str:
+    """Apply targeted text hunks to a file. Safer than full-file replacement for small changes."""
+    target = (PROJECT_ROOT / path).resolve()
+
+    if not _is_allowed_path(target):
+        return f"Error: writes restricted to {WRITABLE_DIRS}. Cannot write to {path}"
+
+    if not target.exists():
+        return f"File not found: {path}"
+
+    content = target.read_text(encoding="utf-8")
+    old_content = content
+
+    for i, hunk in enumerate(hunks):
+        old_text = hunk.get("old", "")
+        new_text = hunk.get("new", "")
+        if old_text not in content:
+            return f"Error: hunk {i+1} — could not find text to replace:\n{old_text[:200]}"
+        content = content.replace(old_text, new_text, 1)
+
+    # Run multi-model review on result
+    try:
+        from agent.review import review_change
+        approved, review_summary = review_change(path, old_content, content, reason)
+        log.info(f"[Review] {review_summary[:200]}")
+        if not approved:
+            return f"Patch REJECTED by code review.\n\n{review_summary}\n\nRevise and try again."
+    except Exception as e:
+        log.warning(f"Review failed (proceeding anyway): {e}")
+        review_summary = f"Review skipped: {e}"
+
+    # Backup
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    shutil.copy2(target, BACKUP_DIR / f"{target.stem}_{ts}{target.suffix}")
+
+    target.write_text(content, encoding="utf-8")
+    log.info(f"[Self-modify] Patched {path} — {reason}")
+
+    version = _bump_version()
+
+    try:
+        from agent.git_ops import commit_change, promote_to_stable
+        commit_result = commit_change(path, reason, version)
+        promote_to_stable()
+    except Exception as e:
+        commit_result = f"Git commit failed: {e}"
+
+    _write_changelog(path, version, reason, review_summary)
+
+    return f"Patched + committed: {path} (v{version})\n{commit_result}\nCall request_restart to apply."
+
+
 def _bump_version() -> str:
-    """Increment patch version in VERSION file."""
     version_file = PROJECT_ROOT / "VERSION"
     try:
         current = version_file.read_text(encoding="utf-8").strip()
@@ -296,14 +479,34 @@ def _bump_version() -> str:
         return "1.0.1"
 
 
+def _write_changelog(path: str, version: str, reason: str, review_summary: str) -> None:
+    changelog = PROJECT_ROOT / "data" / "changelog.md"
+    ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    changelog.parent.mkdir(parents=True, exist_ok=True)
+    with open(changelog, "a", encoding="utf-8") as f:
+        f.write(f"\n## [v{version}] [{ts}] {path}\n{reason}\n{review_summary}\n")
+
+
 def request_restart(reason: str) -> str:
     flag = PROJECT_ROOT / "data" / "state" / "RESTART"
+    flag.parent.mkdir(parents=True, exist_ok=True)
     flag.write_text(reason, encoding="utf-8")
     log.info(f"[Self-modify] Restart requested: {reason}")
     return f"Restart flag set. Bot will restart shortly. Reason: {reason}"
 
 
 # ── Dispatcher ──────────────────────────────────────────────────────────────
+
+# Owner chat ID for send_owner_message — set at runtime by main.py
+_owner_chat_id: int | None = None
+_tg_base: str | None = None
+
+
+def set_owner_context(chat_id: int, tg_base: str) -> None:
+    global _owner_chat_id, _tg_base
+    _owner_chat_id = chat_id
+    _tg_base = tg_base
+
 
 def dispatch_tool(name: str, args: dict) -> str:
     from agent import memory as mem
@@ -317,12 +520,27 @@ def dispatch_tool(name: str, args: dict) -> str:
     elif name == "update_scratchpad":
         mem.update_scratchpad(args["note"])
         return "Scratchpad updated."
+    elif name == "update_identity":
+        mem.update_identity(args["content"])
+        return "Identity updated."
+    elif name == "knowledge_read":
+        return mem.knowledge_read(args.get("topic", ""))
+    elif name == "knowledge_write":
+        return mem.knowledge_write(args.get("topic", ""), args.get("content", ""), args.get("mode", "overwrite"))
+    elif name == "knowledge_list":
+        return mem.knowledge_list()
+    elif name == "send_owner_message":
+        return _send_owner_message(args.get("message", ""))
+    elif name == "run_shell":
+        return run_shell(args.get("cmd", []))
     elif name == "list_source":
         return list_source()
     elif name == "read_source":
         return read_source(args.get("path", ""))
     elif name == "write_source":
         return write_source(args.get("path", ""), args.get("content", ""), args.get("reason", ""))
+    elif name == "apply_patch":
+        return apply_patch(args.get("path", ""), args.get("hunks", []), args.get("reason", ""))
     elif name == "request_restart":
         return request_restart(args.get("reason", "self-upgrade"))
     elif name == "rollback":
@@ -332,3 +550,18 @@ def dispatch_tool(name: str, args: dict) -> str:
         from agent.git_ops import get_log
         return get_log(int(args.get("n", 5)))
     return f"Unknown tool: {name}"
+
+
+def _send_owner_message(message: str) -> str:
+    if not _owner_chat_id or not _tg_base:
+        return "Cannot send: owner context not set."
+    try:
+        import requests
+        requests.post(
+            f"{_tg_base}/sendMessage",
+            json={"chat_id": _owner_chat_id, "text": message, "disable_web_page_preview": True},
+            timeout=10,
+        )
+        return f"Message sent to owner."
+    except Exception as e:
+        return f"Failed to send message: {e}"

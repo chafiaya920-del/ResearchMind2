@@ -35,6 +35,7 @@ import requests
 from agent import memory as mem
 from agent.core import chat_stream
 from agent.consciousness import BackgroundConsciousness
+from agent.tools import set_owner_context
 
 # ── Paths ──────────────────────────────────────────────────────────────────
 DATA_ROOT = pathlib.Path(os.environ.get("DATA_ROOT", "C:/ResearchMind2/data"))
@@ -308,6 +309,11 @@ def main():
             tg_send(cid, msg)
 
     consciousness.set_notify(_proactive_notify)
+
+    # Wire owner context for send_owner_message tool
+    if state.get("owner_chat_id"):
+        set_owner_context(int(state["owner_chat_id"]), TG_BASE)
+
     consciousness.start()
     log.info("Background consciousness started")
 
@@ -344,6 +350,7 @@ def main():
                     state["owner_id"] = user_id
                     state["owner_chat_id"] = chat_id
                     save_state(state)
+                    set_owner_context(chat_id, TG_BASE)
                     tg_send(chat_id,
                         "ResearchMind online.\n\n"
                         "I am your autonomous research entity. I think continuously about AI, "

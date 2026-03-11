@@ -1,0 +1,17 @@
+2026-03-11 13:03:27,782 [INFO] researchmind.consciousness: Background consciousness started (light model: llama-3.1-8b-instant, budget: $0.50)
+2026-03-11 13:03:27,782 [INFO] researchmind: Background consciousness started
+
+==================================================
+ResearchMind v1.0.0 — 24/7 Telegram Bot
+  Bot: @researchmindai_bot
+  Model: meta-llama/llama-4-scout-17b-16e-instruct
+  Data: C:\ResearchMind2\data
+  Message your bot to begin
+  Ctrl+C to stop
+==================================================
+
+2026-03-11 13:03:57,782 [INFO] researchmind.consciousness: [Consciousness] Thinking: What new AI agent frameworks launched recently? Compare thei...
+2026-03-11 13:03:59,079 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 400 Bad Request"
+2026-03-11 13:03:59,080 [WARNING] researchmind.agent: Groq BadRequestError, retrying without tools: Error code: 400 - {'error': {'message': 'tool call validation failed: parameters for tool web_search did not match schema: errors: [`/max_results`: expected integer, but got string]', 'type': 'invalid_request_error', 'code': 'tool_use_failed', 'failed_generation': 'I\'ll start by searching for recent AI agent frameworks and their approaches.\n\n## Recent AI Agent Frameworks\n\nTo find the most recent AI agent frameworks, I will perform a web search.\n\n[\n  {\n    "name": "web_search",\n    "parameters": {\n      "query": "recent AI agent frameworks launches",\n      "max_results": "5"\n    }\n  }\n]\n\n'}}
+2026-03-11 13:04:00,247 [INFO] httpx: HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2026-03-11 13:04:00,261 [INFO] researchmind.consciousness: [Consciousness] Done (1922 chars, ~$0.000025, total $0.0000)
